@@ -992,7 +992,7 @@ def stinger():
         if f is not None:      # a CG library video, or one picked with Browse (kept in cg/stingers)
             f = ("stingers/" if f.startswith("stingers/") else "") + safe_name(os.path.basename(f))
             f = "" if f in ("", "stingers/") else f
-        st = engine.set_stinger(f, b.get("cut"), b.get("auto"))
+        st = engine.set_stinger(f, b.get("cut"), b.get("auto"), b.get("live"))
         store.set(stinger=st)
     return jsonify(engine.stinger)
 
@@ -2094,7 +2094,7 @@ def start_backend():
     rs = store.data.get("record_settings") or {}
     recorder.configure(rs.get("resolution"), rs.get("mbps"), rs.get("encoder"), rs.get("split"))
     st = store.data.get("stinger") or {}
-    engine.set_stinger(st.get("file"), st.get("cut"), st.get("auto"))
+    engine.set_stinger(st.get("file"), st.get("cut"), st.get("auto"), st.get("live"))
     saved = store.data.get("stream_settings") or {}
     if saved:
         streamer.apply_settings(saved.get("resolution"), saved.get("video_kbps"),

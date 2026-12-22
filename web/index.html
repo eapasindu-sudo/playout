@@ -631,6 +631,7 @@
       <input type="file" id="stBrowse" accept=".mov,.webm,.mp4,.avi,.mkv,.mxf" style="display:none" onchange="browseStinger(this)"></span>
     <span>Cut point</span><span><input class="num" id="stCut" type="number" min="0" step="0.04"> seconds after the stinger starts (empty = half way)</span>
     <span>Auto Stinger</span><label><input type="checkbox" id="stAuto"> Play it on every change between items (Next, playlist, clip to clip)</label>
+    <span>TAKE LIVE</span><label><input type="checkbox" id="stLive"> Play it on TAKE LIVE too (the live feed, or the ATEM camera, goes on air at the cut point)</label>
     <span></span><span class="hint">A stinger is a short video with transparency (QuickTime MOV with alpha, ProRes 4444 or Animation). Pick it with <b>Browse...</b> from any folder (it is copied into Playout). It plays over the picture with its sound; at the cut point, when it covers the screen, the next item goes on air. <b>Stinger &#9654;</b> plays it once now and changes to the next item.</span>
   </div>
   <div class="foot"><button class="blue" onclick="saveStinger()">Save</button></div>
@@ -2550,7 +2551,7 @@ function showStinger() {
 const setStinger = b => api('/api/stinger', b).then(r => { STG = {...STG, ...r}; showStinger(); });
 async function openStinger() {
   await fillStingerFiles(STG.file);
-  $('stCut').value = STG.cut || ''; $('stAuto').checked = !!STG.auto;
+  $('stCut').value = STG.cut || ''; $('stAuto').checked = !!STG.auto; $('stLive').checked = !!STG.live;
   dSting.showModal();
 }
 async function fillStingerFiles(pick) {
@@ -2567,7 +2568,7 @@ async function browseStinger(input) {
   STG = {...STG, ...j}; showStinger(); await fillStingerFiles(j.file);
   $('msg').textContent = 'Stinger: ' + f.name;
 }
-async function saveStinger() { await setStinger({file:$('stFile').value, cut:+$('stCut').value || 0, auto:$('stAuto').checked}); dSting.close(); }
+async function saveStinger() { await setStinger({file:$('stFile').value, cut:+$('stCut').value || 0, auto:$('stAuto').checked, live:$('stLive').checked}); dSting.close(); }
 
 // full screen output on a display of this PC (asks which one when there are two or more)
 let fullOn = false;

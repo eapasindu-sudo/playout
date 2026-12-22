@@ -63,6 +63,7 @@
       <span>Which clips</span><select id="aAdsOnly"><option value="0">Every clip</option><option value="1">Only Commercial clips (category)</option></select>
       <span>After the ads</span><select id="aAfter"><option value="before">Back to the camera that was on air before the ads</option><option value="live">The TAKE LIVE input below</option></select>
       <span>TAKE LIVE / end of playlist</span><select id="aLive"></select>
+      <span>TAKE LIVE goes to</span><select id="aLiveTo"><option value="input">The input above</option><option value="preview">The camera on the ATEM's Preview</option></select>
       <span>Start ATEM Switcher with Playout</span><label><input type="checkbox" id="aStart"> yes</label>
       <span></span><span><button class="blue" onclick="save()">Save</button> <span class="hint" id="saved"></span></span>
     </div>
@@ -118,7 +119,7 @@ async function poll() {
   $('lUrls').textContent = (A.phone_urls || []).join('   ');
   if (!formFilled && A.auto) {
     $('aOn').checked = A.auto.enabled; $('aMode').value = A.auto.mode; $('aStart').checked = A.start_with_playout;
-    $('aAdsOnly').value = A.auto.ads_only ? '1' : '0'; $('aAfter').value = A.auto.after_ads || 'before';
+    $('aAdsOnly').value = A.auto.ads_only ? '1' : '0'; $('aAfter').value = A.auto.after_ads || 'before'; $('aLiveTo').value = A.auto.live_to || 'input';
     inputOpts($('aAds'), A.auto.ads_input); inputOpts($('aLive'), A.auto.live_input);
     formFilled = !!(a.sources || []).length;
   }
@@ -133,7 +134,7 @@ async function start() {
 }
 async function save() {
   const r = await api('/api/atem/settings', {auto:{enabled:$('aOn').checked, mode:$('aMode').value, ads_input:+$('aAds').value, live_input:+$('aLive').value,
-    ads_only:$('aAdsOnly').value === '1', after_ads:$('aAfter').value},
+    ads_only:$('aAdsOnly').value === '1', after_ads:$('aAfter').value, live_to:$('aLiveTo').value},
     start_with_playout:$('aStart').checked});
   $('saved').textContent = r.error ? r.error : 'Saved';
   setTimeout(() => $('saved').textContent = '', 2500);

@@ -208,7 +208,7 @@ class Engine:
         self._main_wanted = True
         self.idle = "live"           # what goes on air when stopped: "live" (TAKE LIVE) or "bars" (Stop)
         self.bars = make_bars(self.width, self.height)
-        self.stinger = {"file": "", "cut": 0.0, "auto": False}   # cut 0 = half of the stinger's length
+        self.stinger = {"file": "", "cut": 0.0, "auto": False, "live": False}  # live: TAKE LIVE through the stinger   # cut 0 = half of the stinger's length
         self._pending = None         # [frames left, action, item id]: switch at the stinger's cut point
         self._stinger_item = None    # on-air item whose end already got its stinger
         self.loudness = None         # Loudness: audio normalize gains
@@ -597,6 +597,15 @@ class Engine:
             self._changed()
 
     def take_live(self):
+        """TAKE LIVE: through the stinger when 'stinger on TAKE LIVE' is on and something is playing, else at once."""
+        with self._lock:
+            if (self.stinger.get("live") and self.stinger.get("file") and self.on_air and self.state == "PLAYING"
+                    and not self._pending and self._fire_stinger()):
+                self._pending = [self._cut_frames(), "live", None]
+                return
+        self._take_live_now()
+
+    def _take_live_now(self):
         """Stop the playlist and put the live feed on air at once."""
         with self._lock:
             nxt = self._next_id() if self.on_air else self.cued
@@ -609,8 +618,10 @@ class Engine:
             self._changed()
 
     # -- stinger transitions -------------------------------------------
-    def set_stinger(self, file=None, cut=None, auto=None):
+    def set_stinger(self, file=None, cut=None, auto=None, live=None):
         with self._lock:
+            if live is not None:
+                self.stinger["live"] = bool(live)
             if file is not None:
                 self.stinger["file"] = file
             if cut is not None:
@@ -943,7 +954,12 @@ class Engine:
             pend[0] -= 1
             if pend[0] <= 0:
                 self._pending = None
-                self.next() if pend[1] == "next" else self.play(pend[2])
+                if pend[1] == "live":
+                    self._take_live_now()
+                elif pend[1] == "next":
+                    self.next()
+                else:
+                    self.play(pend[2])
         with self._lock:
             if self.version != self._last_version:
                 self._last_version = self.version

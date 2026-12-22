@@ -56,7 +56,8 @@ class AtemLink:
         self.cams = {}                    # Sony cameras: available, cams
         self.auto = {"enabled": False, "mode": "cut", "ads_input": 0, "live_input": 0,
                      "ads_only": False,   # True: only Commercial clips cut to Playout; False: every clip
-                     "after_ads": "before"}  # end of the ad block: "before" = camera on air before it, "live" = live_input
+                     "after_ads": "before",  # end of the ad block: "before" = camera on air before it, "live" = live_input
+                     "live_to": "input"}     # TAKE LIVE: "input" = live_input, "preview" = the camera on the ATEM's preview
         self._in_ads = False              # Playout's clips (the ad block) are on air on the ATEM
         self._before_ads = 0              # the ATEM program when the ad block started
         self.start_with_playout = False
@@ -79,6 +80,8 @@ class AtemLink:
                     a["mode"] = auto["mode"]
                 if "ads_only" in auto:
                     a["ads_only"] = bool(auto["ads_only"])
+                if auto.get("live_to") in ("input", "preview"):
+                    a["live_to"] = auto["live_to"]
                 if auto.get("after_ads") in ("before", "live"):
                     a["after_ads"] = auto["after_ads"]
                 for k in ("ads_input", "live_input"):
@@ -200,6 +203,9 @@ class AtemLink:
                 self._in_ads = True
                 self._before_ads = program if program and program != a["ads_input"] else 0
             target, why = a["ads_input"], f"clip {item.get('name', '')}"
+        elif item is None and idle == "live" and a["live_to"] == "preview" and self.atem.get("preview"):
+            self._in_ads = False          # TAKE LIVE: the operator's preview camera goes on air
+            target, why = self.atem.get("preview"), "take live (preview)"
         elif self._in_ads:
             # the ad block ended: a non-ad clip, a live card with no ATEM camera, or Playout stopped
             self._in_ads = False
