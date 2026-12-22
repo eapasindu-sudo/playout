@@ -69,6 +69,7 @@
     </div>
     <h3>Ad countdown on the ATEM multiview</h3>
     <div class="form">
+      <span>On the Playout output too</span><label><input type="checkbox" id="cdOut" onchange="api('/api/countdown_settings', {output: this.checked})"> Show the countdown in the top-right corner of Playout's own output while ads play (it goes on air and into the recording; the NDI Clean feed stays without it)</label>
       <span>Countdown screen</span><span id="cdBtns"><button onclick="cdScreens()">Open on a display...</button></span>
       <span></span><span class="hint">Shows the time left of the ad and of the whole ad block, full screen on a display of this PC.
         Wire that display's HDMI / SDI to a spare ATEM input and put that input on a multiview window: the operator sees it,
@@ -158,6 +159,7 @@ async function save() {
   setTimeout(() => $('saved').textContent = '', 2500);
 }
 tab('sw'); poll(); setInterval(poll, 1000);
+api('/api/countdown_settings').then(r => $('cdOut').checked = !!r.output).catch(() => {});
 </script>
 </body>
 </html>

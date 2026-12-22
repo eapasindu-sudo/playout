@@ -143,6 +143,9 @@ capture_mod.FORMATS.update(store.data.get("usb_format") or {})   # picture forma
 cgm = CGManager(cfg["cg_dir"], engine.width, engine.height, engine.fps)
 vmix = VmixLink(cgm)
 engine.cg = cgm
+from countdown_cg import CountdownOverlay
+countdown_overlay = CountdownOverlay(engine)
+cgm.overlay_fn = countdown_overlay.layer
 sysmon = SystemMonitor()
 audio_out = AudioOut()
 engine.audio_out = audio_out
@@ -283,7 +286,8 @@ OPEN_PATHS = ("/login", "/api/login", "/api/login_info", "/img/logo-playout.png"
 LOCAL_OPEN = ("/output", "/api/output.mjpg", "/api/native_output", "/api/screens", "/api/fullscreen", "/api/preview.jpg",
               "/atem", "/api/atem", "/api/atem/open", "/countdown", "/api/countdown", "/api/countdown_screen")   # + the ATEM & Cameras window   # + CG Composer   # full screen output window
 ADMIN_ONLY = ("/api/vmix/settings", "/api/restart", "/api/settings", "/api/users", "/api/bookings", "/api/schedule", "/api/update", "/api/watch",
-              "/api/sdi", "/api/alerts", "/api/backup", "/api/ndi/output", "/api/atem/settings")
+              "/api/sdi", "/api/alerts", "/api/backup", "/api/ndi/output", "/api/atem/settings",
+              "/api/countdown_settings")
 
 
 def users():
@@ -1086,6 +1090,17 @@ def countdown_api():
 
 countdown_hook = None    # set by the desktop app: fn(on, screen) opens / closes the countdown window
 countdown_on = False
+
+
+@app.route("/api/countdown_settings", methods=["GET", "POST"])
+def countdown_settings():
+    """Ad countdown on the program output too (on / off)."""
+    if request.method == "POST":
+        b = request.get_json(silent=True) or {}
+        if "output" in b:
+            countdown_overlay.on = bool(b["output"])
+            store.set(countdown={"output": countdown_overlay.on})
+    return jsonify(output=countdown_overlay.on)
 
 
 @app.post("/api/countdown_screen")
@@ -2094,6 +2109,7 @@ def start_backend():
                      bk.get("mirror"))
     if sec()["lock_on_start"]:
         store.set(locked=True)
+    countdown_overlay.on = bool((store.data.get("countdown") or {}).get("output"))
     engine.set_modes(store.data.get("auto", True), store.data.get("loop", False))
     engine.set_playlist(store.data.get("playlist", []))
     engine.on_change = lambda items: store.set(playlist=items)
