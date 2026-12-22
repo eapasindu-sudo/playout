@@ -196,9 +196,9 @@ class Backup:
             if e.state == "PLAYING" and e.player is not None:
                 e.pause()
         elif s["state"] == "STOPPED" and e.state != "STOPPED":
-            e.stop() if s["idle"] == "bars" else e.take_live()
+            e.stop() if s["idle"] == "bars" else e._take_live_now()
         elif s["state"] == "STOPPED" and e.idle != s["idle"]:
-            e.stop() if s["idle"] == "bars" else e.take_live()
+            e.stop() if s["idle"] == "bars" else e._take_live_now()
         # streams the backup started while the main was down
         if self._streams_started and s.get("streams_live"):
             for d in self.streamer.dests:

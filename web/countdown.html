@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ad countdown</title>
+<style>
+  :root { --fg:#fff; --dim:#8a8f98; --warn:#ffb020; --end:#ff3b30; }
+  html, body { margin:0; height:100%; background:#000; color:var(--fg); overflow:hidden; cursor:none;
+    font-family: "Segoe UI", system-ui, sans-serif; }
+  body { display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; }
+  #name { font-size:5vh; color:var(--dim); max-width:92vw; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #left { font-size:30vh; font-weight:700; line-height:1; font-variant-numeric:tabular-nums; letter-spacing:-0.02em; }
+  #block { font-size:9vh; font-weight:600; font-variant-numeric:tabular-nums; margin-top:2vh; }
+  #next { font-size:4.5vh; color:var(--dim); margin-top:3vh; max-width:92vw; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .warn #left, .warn #block { color:var(--warn); }
+  .end #left, .end #block { color:var(--end); }
+  .idle #left { font-size:16vh; color:var(--dim); }
+</style>
+</head>
+<body>
+<div id="name"></div>
+<div id="left">--:--</div>
+<div id="block"></div>
+<div id="next"></div>
+<script>
+// Ad countdown for a display wired to a spare ATEM input: it shows on the ATEM multiview, never on air
+// (the ATEM records only its program). Esc closes it in the desktop app.
+const $ = id => document.getElementById(id);
+let C = null, got = 0;
+const fmt = s => { s = Math.max(0, Math.ceil(s)); const m = Math.floor(s / 60), r = s % 60; return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`; };
+async function poll() {
+  try { C = await (await fetch('/api/countdown', {cache: 'no-store'})).json(); got = performance.now(); } catch (e) { C = null; }
+}
+function draw() {
+  const b = document.body;
+  if (!C || C.remaining == null) {
+    b.className = 'idle';
+    $('name').textContent = C && C.name ? C.name : '';
+    $('left').textContent = C && C.category === 'LIVE' ? 'LIVE' : C && C.state === 'STOPPED' ? 'LIVE' : '--:--';
+    $('block').textContent = ''; $('next').textContent = C && C.next ? 'NEXT  ' + C.next : '';
+    return;
+  }
+  const run = C.state === 'PLAYING' ? (performance.now() - got) / 1000 : 0;
+  const left = C.remaining - run, block = C.block_remaining != null ? C.block_remaining - run : null;
+  const end = block != null ? block : left;
+  b.className = end <= 5 ? 'end' : end <= 15 ? 'warn' : '';
+  $('name').textContent = (C.ads ? `AD ${C.ad} / ${C.ads}   ` : '') + C.name;
+  $('left').textContent = '-' + fmt(left);
+  $('block').textContent = block != null ? 'AD BLOCK  -' + fmt(block) : '';
+  $('next').textContent = C.next ? 'NEXT  ' + C.next : '';
+}
+poll(); setInterval(poll, 250);
+(function tick() { draw(); requestAnimationFrame(tick); })();
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') fetch('/api/countdown_screen', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{"on":false}'});
+});
+</script>
+</body>
+</html>

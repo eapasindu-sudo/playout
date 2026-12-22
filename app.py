@@ -143,6 +143,9 @@ capture_mod.FORMATS.update(store.data.get("usb_format") or {})   # picture forma
 cgm = CGManager(cfg["cg_dir"], engine.width, engine.height, engine.fps)
 vmix = VmixLink(cgm)
 engine.cg = cgm
+from countdown_cg import CountdownOverlay
+countdown_overlay = CountdownOverlay(engine)
+cgm.overlay_fn = countdown_overlay.layer
 sysmon = SystemMonitor()
 audio_out = AudioOut()
 engine.audio_out = audio_out
@@ -281,9 +284,10 @@ def sec():
 
 OPEN_PATHS = ("/login", "/api/login", "/api/login_info", "/img/logo-playout.png", "/img/logo-composer.png")
 LOCAL_OPEN = ("/output", "/api/output.mjpg", "/api/native_output", "/api/screens", "/api/fullscreen", "/api/preview.jpg",
-              "/atem", "/api/atem", "/api/atem/open")   # + the ATEM & Cameras window   # + CG Composer   # full screen output window
+              "/atem", "/api/atem", "/api/atem/open", "/countdown", "/api/countdown", "/api/countdown_screen")   # + the ATEM & Cameras window   # + CG Composer   # full screen output window
 ADMIN_ONLY = ("/api/vmix/settings", "/api/restart", "/api/settings", "/api/users", "/api/bookings", "/api/schedule", "/api/update", "/api/watch",
-              "/api/sdi", "/api/alerts", "/api/backup", "/api/ndi/output", "/api/atem/settings")
+              "/api/sdi", "/api/alerts", "/api/backup", "/api/ndi/output", "/api/atem/settings",
+              "/api/countdown_settings")
 
 
 def users():
@@ -992,7 +996,7 @@ def stinger():
         if f is not None:      # a CG library video, or one picked with Browse (kept in cg/stingers)
             f = ("stingers/" if f.startswith("stingers/") else "") + safe_name(os.path.basename(f))
             f = "" if f in ("", "stingers/") else f
-        st = engine.set_stinger(f, b.get("cut"), b.get("auto"))
+        st = engine.set_stinger(f, b.get("cut"), b.get("auto"), b.get("live"))
         store.set(stinger=st)
     return jsonify(engine.stinger)
 
@@ -1073,6 +1077,46 @@ def ndi_audio():
 
 
 # ---- ATEM & Sony cameras (the ATEM Switcher app) ------------------------------
+@app.get("/countdown")
+def countdown_page():
+    """Ad countdown, full screen on a display wired to a spare ATEM input: seen on the multiview, never on air."""
+    return send_from_directory(os.path.join(BUNDLE, "web"), "countdown.html")
+
+
+@app.get("/api/countdown")
+def countdown_api():
+    return jsonify(engine.countdown())
+
+
+countdown_hook = None    # set by the desktop app: fn(on, screen) opens / closes the countdown window
+countdown_on = False
+
+
+@app.route("/api/countdown_settings", methods=["GET", "POST"])
+def countdown_settings():
+    """Ad countdown on the program output too (on / off)."""
+    if request.method == "POST":
+        b = request.get_json(silent=True) or {}
+        if "output" in b:
+            countdown_overlay.on = bool(b["output"])
+            store.set(countdown={"output": countdown_overlay.on})
+    return jsonify(output=countdown_overlay.on)
+
+
+@app.post("/api/countdown_screen")
+def countdown_screen():
+    global countdown_on
+    body = request.get_json(silent=True) or {}
+    if countdown_hook is None:
+        return jsonify(ok=False, error="browser")
+    try:
+        countdown_hook(bool(body.get("on")), body.get("screen"))
+        countdown_on = bool(body.get("on"))
+    except Exception as e:
+        return jsonify(ok=False, error=str(e))
+    return jsonify(ok=True, on=countdown_on)
+
+
 @app.get("/atem")
 def atem_page():
     return send_from_directory(os.path.join(BUNDLE, "web"), "atem.html")
@@ -2065,6 +2109,7 @@ def start_backend():
                      bk.get("mirror"))
     if sec()["lock_on_start"]:
         store.set(locked=True)
+    countdown_overlay.on = bool((store.data.get("countdown") or {}).get("output"))
     engine.set_modes(store.data.get("auto", True), store.data.get("loop", False))
     engine.set_playlist(store.data.get("playlist", []))
     engine.on_change = lambda items: store.set(playlist=items)
@@ -2094,7 +2139,7 @@ def start_backend():
     rs = store.data.get("record_settings") or {}
     recorder.configure(rs.get("resolution"), rs.get("mbps"), rs.get("encoder"), rs.get("split"))
     st = store.data.get("stinger") or {}
-    engine.set_stinger(st.get("file"), st.get("cut"), st.get("auto"))
+    engine.set_stinger(st.get("file"), st.get("cut"), st.get("auto"), st.get("live"))
     saved = store.data.get("stream_settings") or {}
     if saved:
         streamer.apply_settings(saved.get("resolution"), saved.get("video_kbps"),

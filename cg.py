@@ -511,6 +511,7 @@ class CGManager:
     """Owns the manual CG list and the CGs of the live card on air; renders them over the program."""
 
     def __init__(self, folder, width, height, fps):
+        self.overlay_fn = None   # () -> (image, x, y, opacity) or None: drawn over the CGs (ad countdown)
         self.folder = folder
         self.width, self.height = width, height
         self.fps = fps
@@ -939,6 +940,9 @@ class CGManager:
         # LED feed (NDI "<name> - LED"): the program with its CGs but not the score overlay, for a
         # stadium screen that shows the scoreboard beside it (web CGs on a score /overlay/ link)
         self.led_hide = {id(img) for layer, (img, _o, _d) in jobs if _is_scoreboard(layer.cfg)}
+        extra = self.overlay_fn() if self.overlay_fn is not None else None   # the ad countdown, when it is on
+        if extra is not None:
+            layers.append(extra)
         if collect:
             if squeeze is not None:
                 box, ov, ox, oy, keyed, op = squeeze
