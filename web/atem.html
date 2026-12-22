@@ -67,6 +67,13 @@
       <span>Start ATEM Switcher with Playout</span><label><input type="checkbox" id="aStart"> yes</label>
       <span></span><span><button class="blue" onclick="save()">Save</button> <span class="hint" id="saved"></span></span>
     </div>
+    <h3>Ad countdown on the ATEM multiview</h3>
+    <div class="form">
+      <span>Countdown screen</span><span id="cdBtns"><button onclick="cdScreens()">Open on a display...</button></span>
+      <span></span><span class="hint">Shows the time left of the ad and of the whole ad block, full screen on a display of this PC.
+        Wire that display's HDMI / SDI to a spare ATEM input and put that input on a multiview window: the operator sees it,
+        but it never goes on air, so it is not in the ATEM recording. In a browser: <a href="/countdown" target="_blank">/countdown</a></span>
+    </div>
     <p class="hint" style="max-width:760px">Clips / commercials: the ATEM input Playout's own output (HDMI / SDI) is plugged into, so the ATEM shows the
       commercials. When the ad block ends (a live card, a clip that is not an ad, or Playout stops), the ATEM goes back to the
       camera that was on air before the ads, unless someone switched the ATEM by hand during the ads. Every ATEM program change goes into the Air Logs. Stream Deck / Companion: /trigger/atem/cut, /trigger/atem/auto,
@@ -131,6 +138,17 @@ async function start() {
   const r = await api('/api/atem/open', {browser:true});
   $('offErr').textContent = r.ok ? '' : r.error;
   poll();
+}
+async function cdScreens() {
+  let screens = []; try { screens = await api('/api/screens'); } catch (e) {}
+  if (!screens.length) return cdOpen(true, null);
+  $('cdBtns').innerHTML = screens.map(sc => `<button onclick="cdOpen(true, ${sc.index})">Display ${sc.index + 1} (${sc.width} x ${sc.height})</button> `).join('')
+    + '<button onclick="cdOpen(false)">Close it</button>';
+}
+async function cdOpen(on, screen) {
+  const r = await api('/api/countdown_screen', {on, screen});
+  if (!r.ok && r.error === 'browser') window.open('/countdown', 'playout_countdown', 'popup');
+  else if (!r.ok) $('saved').textContent = 'Countdown did not open: ' + r.error;
 }
 async function save() {
   const r = await api('/api/atem/settings', {auto:{enabled:$('aOn').checked, mode:$('aMode').value, ads_input:+$('aAds').value, live_input:+$('aLive').value,

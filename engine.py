@@ -1213,6 +1213,37 @@ class Engine:
             self._fire_stinger()
 
     # -- status ------------------------------------------------------------
+    @staticmethod
+    def is_commercial(it):
+        return bool(it) and it.get("type") == "clip" and (it.get("category") or "Commercial").strip().lower() == "commercial"
+
+    def countdown(self):
+        """The ad countdown (ATEM multiview screen): this clip's time left and the whole ad block's."""
+        with self._lock:
+            fps = float(self.fps)
+            idx = self._index(self.on_air) if self.state in ("PLAYING", "PAUSED") else None
+            item = self.playlist[idx] if idx is not None else None
+            out = {"state": self.state, "fps": fps, "name": "", "category": "", "remaining": None,
+                   "block_remaining": None, "ad": 0, "ads": 0, "next": ""}
+            if item is None:
+                return out
+            dur = item.get("duration") or 0
+            left = max(0.0, dur - self.item_ticks / fps) if dur else None
+            out.update(name=item.get("name", ""), category=item.get("category", "") if item.get("type") == "clip" else "LIVE",
+                       remaining=left)
+            nxt = self._item(self._next_id())
+            out["next"] = (nxt or {}).get("name", "")
+            if self.is_commercial(item) and left is not None:
+                first = idx
+                while first > 0 and self.is_commercial(self.playlist[first - 1]):
+                    first -= 1
+                last = idx
+                while last + 1 < len(self.playlist) and self.is_commercial(self.playlist[last + 1]):
+                    last += 1
+                block = left + sum(self.playlist[i].get("duration") or 0 for i in range(idx + 1, last + 1))
+                out.update(block_remaining=block, ad=idx - first + 1, ads=last - first + 1)
+            return out
+
     def snapshot(self):
         """Everything the control screen needs, with planned start/end per item."""
         with self._lock:

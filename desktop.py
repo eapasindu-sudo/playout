@@ -314,6 +314,27 @@ def open_control_screen(webview, server, port):
         out["win"] = win
 
     server.fullscreen_hook = fullscreen
+    cd = {"win": None}
+
+    def countdown(on, screen=None):
+        """Ad countdown, full screen on a display wired to a spare ATEM input (the ATEM multiview)."""
+        if cd["win"] is not None:
+            try:
+                cd["win"].destroy()
+            except Exception:
+                pass
+            cd["win"] = None
+        if not on:
+            return
+        screens = webview.screens
+        idx = int(screen) if screen not in (None, "") else len(screens) - 1
+        sc = screens[max(0, min(idx, len(screens) - 1))]
+        win = webview.create_window("Endora Playout countdown", f"http://127.0.0.1:{port}/countdown",
+                                    screen=sc, fullscreen=True, frameless=True, background_color="#000000")
+        win.events.closed += lambda: cd.update(win=None) if cd["win"] is win else None
+        cd["win"] = win
+
+    server.countdown_hook = countdown
 
     def pick_folder(start=""):
         """Windows folder picker (Settings > Recording > Browse)."""
@@ -325,7 +346,7 @@ def open_control_screen(webview, server, port):
         return (r[0] if isinstance(r, (list, tuple)) else r) if r else None
 
     server.folder_dialog_hook = pick_folder
-    main_win.events.closed += lambda: fullscreen(False)
+    main_win.events.closed += lambda: (fullscreen(False), countdown(False))
     import winicon
     main_win.events.shown += lambda: threading.Timer(0.5, winicon.set_icon, ("Endora Playout", "endora-playout.ico")).start()
     return main_win
