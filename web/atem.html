@@ -60,12 +60,15 @@
       <span>How</span><select id="aMode"><option value="cut">Cut</option><option value="auto">AUTO (the ATEM's transition)</option></select>
       <span>Live card with an ATEM camera</span><span class="hint">that camera goes on air on the ATEM with the card (pick it under Edit on the live card)</span>
       <span>Clips / commercials</span><select id="aAds"></select>
+      <span>Which clips</span><select id="aAdsOnly"><option value="0">Every clip</option><option value="1">Only Commercial clips (category)</option></select>
+      <span>After the ads</span><select id="aAfter"><option value="before">Back to the camera that was on air before the ads</option><option value="live">The TAKE LIVE input below</option></select>
       <span>TAKE LIVE / end of playlist</span><select id="aLive"></select>
       <span>Start ATEM Switcher with Playout</span><label><input type="checkbox" id="aStart"> yes</label>
       <span></span><span><button class="blue" onclick="save()">Save</button> <span class="hint" id="saved"></span></span>
     </div>
     <p class="hint" style="max-width:760px">Clips / commercials: the ATEM input Playout's own output (HDMI / SDI) is plugged into, so the ATEM shows the
-      commercials. Every ATEM program change goes into the Air Logs. Stream Deck / Companion: /trigger/atem/cut, /trigger/atem/auto,
+      commercials. When the ad block ends (a live card, a clip that is not an ad, or Playout stops), the ATEM goes back to the
+      camera that was on air before the ads, unless someone switched the ATEM by hand during the ads. Every ATEM program change goes into the Air Logs. Stream Deck / Companion: /trigger/atem/cut, /trigger/atem/auto,
       /trigger/atem/program/2, /trigger/atem/preview/3.</p>
   </div>
 </main>
@@ -115,6 +118,7 @@ async function poll() {
   $('lUrls').textContent = (A.phone_urls || []).join('   ');
   if (!formFilled && A.auto) {
     $('aOn').checked = A.auto.enabled; $('aMode').value = A.auto.mode; $('aStart').checked = A.start_with_playout;
+    $('aAdsOnly').value = A.auto.ads_only ? '1' : '0'; $('aAfter').value = A.auto.after_ads || 'before';
     inputOpts($('aAds'), A.auto.ads_input); inputOpts($('aLive'), A.auto.live_input);
     formFilled = !!(a.sources || []).length;
   }
@@ -128,7 +132,8 @@ async function start() {
   poll();
 }
 async function save() {
-  const r = await api('/api/atem/settings', {auto:{enabled:$('aOn').checked, mode:$('aMode').value, ads_input:+$('aAds').value, live_input:+$('aLive').value},
+  const r = await api('/api/atem/settings', {auto:{enabled:$('aOn').checked, mode:$('aMode').value, ads_input:+$('aAds').value, live_input:+$('aLive').value,
+    ads_only:$('aAdsOnly').value === '1', after_ads:$('aAfter').value},
     start_with_playout:$('aStart').checked});
   $('saved').textContent = r.error ? r.error : 'Saved';
   setTimeout(() => $('saved').textContent = '', 2500);

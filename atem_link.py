@@ -54,7 +54,11 @@ class AtemLink:
         self.linked = False               # WebSocket to the ATEM Switcher is up
         self.atem = {}                    # its last state: connected, ip, model, program, preview, sources...
         self.cams = {}                    # Sony cameras: available, cams
-        self.auto = {"enabled": False, "mode": "cut", "ads_input": 0, "live_input": 0}
+        self.auto = {"enabled": False, "mode": "cut", "ads_input": 0, "live_input": 0,
+                     "ads_only": False,   # True: only Commercial clips cut to Playout; False: every clip
+                     "after_ads": "before"}  # end of the ad block: "before" = camera on air before it, "live" = live_input
+        self._in_ads = False              # Playout's clips (the ad block) are on air on the ATEM
+        self._before_ads = 0              # the ATEM program when the ad block started
         self.start_with_playout = False
         self.pending = None               # {"input", "since", "why"}: sent, not yet seen on the ATEM
         self.error = ""
@@ -73,6 +77,10 @@ class AtemLink:
                     a["enabled"] = bool(auto["enabled"])
                 if auto.get("mode") in ("cut", "auto"):
                     a["mode"] = auto["mode"]
+                if "ads_only" in auto:
+                    a["ads_only"] = bool(auto["ads_only"])
+                if auto.get("after_ads") in ("before", "live"):
+                    a["after_ads"] = auto["after_ads"]
                 for k in ("ads_input", "live_input"):
                     if k in auto:
                         try:
@@ -166,17 +174,42 @@ class AtemLink:
         return self.command("program", inp, why)
 
     # ---- Playout on air -> ATEM ------------------------------------------------------------
+    def is_ad(self, item):
+        """A clip that cuts the ATEM to Playout: every clip, or only Commercial ones."""
+        if item is None or item.get("type") != "clip":
+            return False
+        if not self.auto["ads_only"]:
+            return True
+        return (item.get("category") or "Commercial").strip().lower() == "commercial"
+
     def on_air(self, item, state, idle):
         """Engine listener: what is on air changed."""
         a = self.auto
         if not a["enabled"]:
+            self._in_ads = False
             return
+        if item is None and state not in ("STOPPED",):
+            return                        # paused: nothing changes on the ATEM
+        program = self.atem.get("program")
         target, why = None, ""
         if item is not None and item.get("type") == "live" and item.get("atem_input"):
             target, why = item["atem_input"], f"live card {item.get('name', '')}"
-        elif item is not None and item.get("type") == "clip" and a["ads_input"]:
+            self._in_ads = False
+        elif self.is_ad(item) and a["ads_input"]:
+            if not self._in_ads:
+                self._in_ads = True
+                self._before_ads = program if program and program != a["ads_input"] else 0
             target, why = a["ads_input"], f"clip {item.get('name', '')}"
-        elif item is None and state == "STOPPED" and idle == "live" and a["live_input"]:
+        elif self._in_ads:
+            # the ad block ended: a non-ad clip, a live card with no ATEM camera, or Playout stopped
+            self._in_ads = False
+            p = self.pending
+            still_ads = program == a["ads_input"] or (p is not None and p["input"] == a["ads_input"])
+            back = a["live_input"] if a["after_ads"] == "live" else self._before_ads
+            back = back or self._before_ads or a["live_input"]
+            if still_ads and back:        # the operator did not already switch away during the ads
+                target, why = back, "end of ads"
+        elif item is None and idle == "live" and a["live_input"]:
             target, why = a["live_input"], "take live"
         if not target:
             return
@@ -184,7 +217,7 @@ class AtemLink:
             target = int(target)
         except (TypeError, ValueError):
             return
-        if target == self.atem.get("program"):
+        if target == program:
             return
         ok, err = self.take(target, why=why)
         if not ok:
