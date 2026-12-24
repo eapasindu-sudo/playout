@@ -57,7 +57,13 @@ class AtemLink:
         self.auto = {"enabled": False, "mode": "cut", "ads_input": 0, "live_input": 0,
                      "ads_only": False,   # True: only Commercial clips cut to Playout; False: every clip
                      "after_ads": "before",  # end of the ad block: "before" = camera on air before it, "live" = live_input
-                     "live_to": "input"}     # TAKE LIVE: "input" = live_input, "preview" = the camera on the ATEM's preview
+                     "live_to": "input",     # TAKE LIVE: "input" = live_input, "preview" = the camera on the ATEM's preview
+                     "early": 0.0,           # seconds before a clip ends that the ATEM already cuts to the live camera
+                     "only_fullscreen": False}  # clips cut to Playout only while the Full Screen output is on
+        self.engine = None                # set by app.py: the early cut reads the time left of the clip
+        self.output_on = None             # set by app.py: () -> the Full Screen output is on
+        self._early_for = None            # the clip the early cut was made for
+        self._early_skip = False          # the early cut already put the camera on air: the next change keeps it
         self._in_ads = False              # Playout's clips (the ad block) are on air on the ATEM
         self._before_ads = 0              # the ATEM program when the ad block started
         self.start_with_playout = False
@@ -80,6 +86,13 @@ class AtemLink:
                     a["mode"] = auto["mode"]
                 if "ads_only" in auto:
                     a["ads_only"] = bool(auto["ads_only"])
+                if "only_fullscreen" in auto:
+                    a["only_fullscreen"] = bool(auto["only_fullscreen"])
+                if "early" in auto:
+                    try:
+                        a["early"] = max(0.0, min(5.0, float(auto["early"] or 0)))
+                    except (TypeError, ValueError):
+                        pass
                 if auto.get("live_to") in ("input", "preview"):
                     a["live_to"] = auto["live_to"]
                 if auto.get("after_ads") in ("before", "live"):
@@ -193,12 +206,17 @@ class AtemLink:
             return
         if item is None and state not in ("STOPPED",):
             return                        # paused: nothing changes on the ATEM
+        if self._early_skip:
+            self._early_skip = False
+            if (item is None and idle == "live") or (item is not None and item.get("type") == "live"):
+                return                    # the early cut put the camera on air already (preview now holds Playout)
         program = self.atem.get("program")
+        out_ok = not a["only_fullscreen"] or self.output_on is None or bool(self.output_on())
         target, why = None, ""
         if item is not None and item.get("type") == "live" and item.get("atem_input"):
             target, why = item["atem_input"], f"live card {item.get('name', '')}"
             self._in_ads = False
-        elif self.is_ad(item) and a["ads_input"]:
+        elif self.is_ad(item) and a["ads_input"] and out_ok:
             if not self._in_ads:
                 self._in_ads = True
                 self._before_ads = program if program and program != a["ads_input"] else 0
@@ -206,6 +224,11 @@ class AtemLink:
         elif item is None and idle == "live" and a["live_to"] == "preview" and self.atem.get("preview"):
             self._in_ads = False          # TAKE LIVE: the operator's preview camera goes on air
             target, why = self.atem.get("preview"), "take live (preview)"
+        elif self._in_ads and a["live_to"] == "preview" and self.atem.get("preview") and (
+                item is None or item.get("type") == "live"):
+            self._in_ads = False          # the ads went to live: the operator's preview camera goes on air
+            if self._still_ads():
+                target, why = self.atem.get("preview"), "end of ads (preview)"
         elif self._in_ads:
             # the ad block ended: a non-ad clip, a live card with no ATEM camera, or Playout stopped
             self._in_ads = False
@@ -227,6 +250,44 @@ class AtemLink:
             return
         ok, err = self.take(target, why=why)
         if not ok:
+            self.error = f"ATEM did not switch for {why}: {err}"
+
+    def _still_ads(self):
+        """Playout is still on air on the ATEM (the operator did not switch away by hand)."""
+        p, ads = self.pending, self.auto["ads_input"]
+        return self.atem.get("program") == ads or (p is not None and p["input"] == ads)
+
+    def _early(self):
+        """Clip to live: cut the ATEM to the live camera 'early' seconds before the clip ends."""
+        a = self.auto
+        if not a["enabled"] or not a["early"] or self.engine is None or not self.atem.get("connected"):
+            return
+        try:
+            c = self.engine.countdown()
+        except Exception:
+            return
+        if c.get("state") != "PLAYING" or not c.get("clip") or c.get("remaining") is None:
+            self._early_for = None
+            return
+        if self._early_for == c["id"] or c["remaining"] > a["early"]:
+            return
+        to_live = c["next_type"] == "live" or (c["next_type"] is None and c.get("idle") == "live")
+        if not to_live or not self._still_ads():
+            return
+        if c["next_type"] == "live" and c["next_atem"]:
+            target, why = c["next_atem"], "before the live card"
+        elif a["live_to"] == "preview" and self.atem.get("preview"):
+            target, why = self.atem.get("preview"), "before live (preview)"
+        else:
+            back = a["live_input"] if a["after_ads"] == "live" else self._before_ads
+            target, why = back or self._before_ads or a["live_input"], "before live"
+        self._early_for = c["id"]
+        if not target or int(target) == self.atem.get("program"):
+            return
+        ok, err = self.take(int(target), why=why)
+        if ok:
+            self._in_ads, self._early_skip = False, True
+        else:
             self.error = f"ATEM did not switch for {why}: {err}"
 
     # ---- status ----------------------------------------------------------------------
@@ -274,6 +335,7 @@ class AtemLink:
                     while not self._q.empty():
                         ws.send(json.dumps(self._q.get_nowait()))
                     self._check_pending()
+                    self._early()
             except Exception as e:
                 logging.info("ATEM Switcher link closed: %s", e)
             finally:
