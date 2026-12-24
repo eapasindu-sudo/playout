@@ -1224,7 +1224,8 @@ class Engine:
             idx = self._index(self.on_air) if self.state in ("PLAYING", "PAUSED") else None
             item = self.playlist[idx] if idx is not None else None
             out = {"state": self.state, "fps": fps, "name": "", "category": "", "remaining": None,
-                   "block_remaining": None, "ad": 0, "ads": 0, "next": ""}
+                   "block_remaining": None, "ad": 0, "ads": 0, "next": "", "id": None, "clip": False,
+                   "next_type": None, "next_atem": 0, "idle": self.idle}
             if item is None:
                 return out
             dur = item.get("duration") or 0
@@ -1232,7 +1233,8 @@ class Engine:
             out.update(name=item.get("name", ""), category=item.get("category", "") if item.get("type") == "clip" else "LIVE",
                        remaining=left)
             nxt = self._item(self._next_id())
-            out["next"] = (nxt or {}).get("name", "")
+            out.update(next=(nxt or {}).get("name", ""), id=item.get("id"), clip=item.get("type") == "clip",
+                       next_type=(nxt or {}).get("type"), next_atem=(nxt or {}).get("atem_input") or 0)
             if self.is_commercial(item) and left is not None:
                 first = idx
                 while first > 0 and self.is_commercial(self.playlist[first - 1]):

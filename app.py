@@ -125,6 +125,8 @@ gpuengine.MODE = cfg.get("native_engine", "auto")   # mixing, web overlays and e
 gpuengine.start(engine.width, engine.height, engine.fps)
 atem = AtemLink(engine.asrun, cfg.get("atem_switcher") or None)
 engine.listeners.append(atem.on_air)
+atem.engine = engine
+atem.output_on = lambda: fullscreen_on
 scheduler = Scheduler(engine)
 streamer = Streamer(engine, cfg)
 usb = DeviceWatch(streamer.ffmpeg)        # USB capture devices, looked for every 5 s (plug in = shows up)

@@ -60,10 +60,13 @@
       <span>How</span><select id="aMode"><option value="cut">Cut</option><option value="auto">AUTO (the ATEM's transition)</option></select>
       <span>Live card with an ATEM camera</span><span class="hint">that camera goes on air on the ATEM with the card (pick it under Edit on the live card)</span>
       <span>Clips / commercials</span><select id="aAds"></select>
+      <span>Only with Full Screen on</span><label><input type="checkbox" id="aFull"> Clips cut the ATEM to Playout only while Playout's Full Screen output is on</label>
       <span>Which clips</span><select id="aAdsOnly"><option value="0">Every clip</option><option value="1">Only Commercial clips (category)</option></select>
       <span>After the ads</span><select id="aAfter"><option value="before">Back to the camera that was on air before the ads</option><option value="live">The TAKE LIVE input below</option></select>
       <span>TAKE LIVE / end of playlist</span><select id="aLive"></select>
+      <span>Clip to live: cut early</span><span><input class="num" id="aEarly" type="number" min="0" max="5" step="0.1" style="width:70px"> seconds before the clip ends, the ATEM already cuts to the live camera (0 = when the clip ends)</span>
       <span>TAKE LIVE goes to</span><select id="aLiveTo"><option value="input">The input above</option><option value="preview">The camera on the ATEM's Preview</option></select>
+      <span></span><span class="hint">"The camera on the ATEM's Preview" is used for TAKE LIVE, and when the ads go to a live card that has no ATEM camera of its own.</span>
       <span>Start ATEM Switcher with Playout</span><label><input type="checkbox" id="aStart"> yes</label>
       <span></span><span><button class="blue" onclick="save()">Save</button> <span class="hint" id="saved"></span></span>
     </div>
@@ -128,6 +131,7 @@ async function poll() {
   if (!formFilled && A.auto) {
     $('aOn').checked = A.auto.enabled; $('aMode').value = A.auto.mode; $('aStart').checked = A.start_with_playout;
     $('aAdsOnly').value = A.auto.ads_only ? '1' : '0'; $('aAfter').value = A.auto.after_ads || 'before'; $('aLiveTo').value = A.auto.live_to || 'input';
+    $('aFull').checked = !!A.auto.only_fullscreen; $('aEarly').value = A.auto.early || 0;
     inputOpts($('aAds'), A.auto.ads_input); inputOpts($('aLive'), A.auto.live_input);
     formFilled = !!(a.sources || []).length;
   }
@@ -153,7 +157,8 @@ async function cdOpen(on, screen) {
 }
 async function save() {
   const r = await api('/api/atem/settings', {auto:{enabled:$('aOn').checked, mode:$('aMode').value, ads_input:+$('aAds').value, live_input:+$('aLive').value,
-    ads_only:$('aAdsOnly').value === '1', after_ads:$('aAfter').value, live_to:$('aLiveTo').value},
+    ads_only:$('aAdsOnly').value === '1', after_ads:$('aAfter').value, live_to:$('aLiveTo').value,
+    only_fullscreen:$('aFull').checked, early:+$('aEarly').value || 0},
     start_with_playout:$('aStart').checked});
   $('saved').textContent = r.error ? r.error : 'Saved';
   setTimeout(() => $('saved').textContent = '', 2500);
