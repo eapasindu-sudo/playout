@@ -1051,11 +1051,12 @@ def ndi_info():
 def ndi_output():
     b = request.get_json(silent=True) or {}
     try:
-        out = engine.set_ndi_outputs(b.get("enabled"), b.get("name"), b.get("clean"), b.get("preview"), b.get("led"))
+        out = engine.set_ndi_outputs(b.get("enabled"), b.get("name"), b.get("clean"), b.get("preview"), b.get("led"),
+                                     b.get("countdown"))
     except Exception as e:
         return jsonify(error=f"NDI output: {e}"), 400
     store.set(ndi={"enabled": out["enabled"], "name": out["name"], "clean": bool(out["clean"]),
-                   "preview": bool(out["preview"]), "led": bool(out["led"])})
+                   "preview": bool(out["preview"]), "led": bool(out["led"]), "countdown": bool(out["countdown"])})
     return jsonify(out)
 
 
@@ -2119,7 +2120,7 @@ def start_backend():
     nd = store.data.get("ndi") or {}
     try:
         engine.set_ndi_outputs(nd.get("enabled", True), None, nd.get("clean", False), nd.get("preview", False),
-                              nd.get("led", False))
+                              nd.get("led", False), nd.get("countdown", False))
     except Exception as e:
         engine.message = f"NDI output: {e}"
     for src, pair in (store.data.get("ndi_audio_pairs") or {}).items():

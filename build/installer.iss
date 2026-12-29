@@ -35,6 +35,7 @@ Source: "dist\Playout\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdi
 Source: "endora-playout.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "endora-cgcomposer.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "update.ps1"; DestDir: "{app}"; Flags: ignoreversion
+Source: "dist\Countdown-Viewer.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 ; Built-in browser for web overlays (cefcg.exe + Chromium Embedded; CI builds it into build\cef)
 Source: "cef\*"; DestDir: "{app}\cef"; Flags: recursesubdirs createallsubdirs ignoreversion skipifsourcedoesntexist
 ; ATEM Switcher + Sony camera control (CI puts it in build\atem from the atem-web-switcher release)
@@ -56,6 +57,7 @@ Name: "{userdocs}\Playout\media"
 Name: "{group}\Endora Playout"; Filename: "{app}\Playout.exe"; IconFilename: "{app}\endora-playout.ico"
 Name: "{group}\CG Composer"; Filename: "{app}\Playout.exe"; Parameters: "--composer"; IconFilename: "{app}\endora-cgcomposer.ico"
 Name: "{group}\ATEM & Cameras"; Filename: "{app}\Playout.exe"; Parameters: "--atem"; IconFilename: "{app}\endora-playout.ico"
+Name: "{group}\Endora Countdown Viewer"; Filename: "{app}\Countdown-Viewer.exe"; IconFilename: "{app}\endora-playout.ico"
 Name: "{group}\Endora Playout media folder"; Filename: "{userdocs}\Playout\media"
 Name: "{group}\Uninstall Endora Playout"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\Endora Playout"; Filename: "{app}\Playout.exe"; IconFilename: "{app}\endora-playout.ico"; Tasks: desktopicon
@@ -66,6 +68,8 @@ Name: "{commonstartup}\Endora Playout"; Filename: "{app}\Playout.exe"; IconFilen
 ; let NDI and the remote control page through Windows Firewall without a prompt
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Playout"""; Flags: runhidden
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Playout"" dir=in action=allow program=""{app}\Playout.exe"" enable=yes"; Flags: runhidden
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Playout Countdown Viewer"""; Flags: runhidden
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Playout Countdown Viewer"" dir=in action=allow program=""{app}\Countdown-Viewer.exe"" enable=yes"; Flags: runhidden
 ; phones / tablets reach the ATEM switcher page (port 3000); Sony cameras answer the camera search
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Playout ATEM"""; Flags: runhidden
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Playout ATEM"" dir=in action=allow program=""{app}\atem\ATEM-Switcher.exe"" enable=yes profile=any"; Flags: runhidden
