@@ -107,6 +107,16 @@ jobs:
       - name: Build Playout.exe
         working-directory: build
         run: pyinstaller --noconfirm playout.spec
+      - name: Build Countdown-Viewer.exe (shows the Countdown NDI output on another PC)
+        working-directory: build
+        run: pyinstaller --noconfirm countdown-viewer.spec
+      - name: Test Countdown-Viewer.exe (starts, loads NDI)
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath build/dist/Countdown-Viewer.exe -ArgumentList "--selftest" -PassThru -Wait
+          "exit code $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { throw "Countdown-Viewer.exe did not start" }
+          Get-Item build/dist/Countdown-Viewer.exe | Select-Object Name, Length
       - name: Test Playout.exe (starts, serves the control screen)
         shell: pwsh
         env:
@@ -183,7 +193,9 @@ jobs:
         if: github.ref != 'refs/heads/main'
         with:
           name: Playout-Setup
-          path: build/output/Playout-Setup.exe
+          path: |
+            build/output/Playout-Setup.exe
+            build/dist/Countdown-Viewer.exe
           retention-days: 1
       - name: Publish release (Playout updates itself from here)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -192,4 +204,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $msg = git log -1 --pretty=%s
-          gh release create "v$env:APP_VERSION" build/output/Playout-Setup.exe --title "Playout $env:APP_VERSION" --notes "$msg" --target $env:GITHUB_SHA
+          gh release create "v$env:APP_VERSION" build/output/Playout-Setup.exe build/dist/Countdown-Viewer.exe --title "Playout $env:APP_VERSION" --notes "$msg" --target $env:GITHUB_SHA

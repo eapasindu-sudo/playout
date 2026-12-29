@@ -168,7 +168,9 @@ class Engine:
         self._out_uyvy = gpuengine.exe() is not None and str(gpuengine.MODE).lower() != "off"
         self._uv_miss = 0
         self.output = self._new_output()   # None = NDI output off
-        self.extra = {}              # "clean" / "preview": ExtraOutput (NDI Sources panel)
+        self.extra = {}              # "clean" / "preview" / "led" / "countdown": ExtraOutput (NDI Sources panel)
+        from countdown_ndi import CountdownPicture
+        self._countdown_pic = CountdownPicture(self)   # the "<name> - Countdown" NDI picture
         self.ndi_key = {"source": "", "on": False}   # an NDI source with alpha keyed over the program
         self.key_input = None
         self.audio_pairs = {}        # NDI source name -> channel pair to take (0 = 1-2, 1 = 3-4, ...)
@@ -247,7 +249,7 @@ class Engine:
             return dict(f)
 
     # -- NDI outputs, key, sound channels (NDI Sources panel) --------------------
-    def set_ndi_outputs(self, enabled=None, name=None, clean=None, preview=None, led=None):
+    def set_ndi_outputs(self, enabled=None, name=None, clean=None, preview=None, led=None, countdown=None):
         """Program NDI output on / off and its name; the extra Clean, Preview and LED outputs on / off."""
         with self._lock:
             name = (str(name).strip()[:80] if name is not None else "") or self.output_name
@@ -261,15 +263,16 @@ class Engine:
             if want and self.output is None:
                 self.output = self._new_output()
             extra = dict(self.extra)
-            for kind, on in (("clean", clean), ("preview", preview), ("led", led)):
+            for kind, on in (("clean", clean), ("preview", preview), ("led", led), ("countdown", countdown)):
                 cur = extra.get(kind)
                 on = (cur is not None) if on is None else bool(on)
                 if cur is not None and (renamed or not on):
                     old.append(extra.pop(kind))
                 if on and kind not in extra:
                     extra[kind] = ExtraOutput(f"{self.output_name} - {kind.upper() if kind == 'led' else kind.title()}",
-                                              self.width, self.height, self.fps, sound=(kind != "preview"),
-                                              compose=self._led_frame if kind == "led" else None,
+                                              self.width, self.height, self.fps, sound=(kind not in ("preview", "countdown")),
+                                              compose=self._led_frame if kind == "led" else
+                                              self._countdown_pic if kind == "countdown" else None,
                                               uyvy=self._out_uyvy)
             self.extra = extra           # a new dict: the output loop never sees it half changed
             if old:
@@ -339,7 +342,8 @@ class Engine:
         return {"name": self.output_name, "enabled": self.output is not None, "program": prog,
                 "clean": self.extra["clean"].info() if "clean" in self.extra else None,
                 "preview": self.extra["preview"].info() if "preview" in self.extra else None,
-                "led": self.extra["led"].info() if "led" in self.extra else None}
+                "led": self.extra["led"].info() if "led" in self.extra else None,
+                "countdown": self.extra["countdown"].info() if "countdown" in self.extra else None}
 
     def _led_frame(self, job):
         """LED output thread: the program with the CGs it was handed (no score overlay)."""
@@ -1133,6 +1137,8 @@ class Engine:
                 hide = getattr(self.cg, "led_hide", ()) if self.cg is not None else ()
                 led_src = to_bgra(led_src, self.width, self.height)
                 ex["led"].push((led_src, [L for L in (layers or []) if isinstance(L, dict) or id(L[0]) not in hide]), audio)
+        if "countdown" in ex:
+            ex["countdown"].push(0, audio)       # drawn on its own thread (countdown_ndi), only when watched
         if "preview" in ex:
             try:
                 ex["preview"].push(self._preview_frame(n, live_v), audio)
@@ -1225,7 +1231,7 @@ class Engine:
             item = self.playlist[idx] if idx is not None else None
             out = {"state": self.state, "fps": fps, "name": "", "category": "", "remaining": None,
                    "block_remaining": None, "ad": 0, "ads": 0, "next": "", "id": None, "clip": False,
-                   "next_type": None, "next_atem": 0, "idle": self.idle}
+                   "next_type": None, "next_atem": 0, "idle": self.idle, "to_live": None}
             if item is None:
                 return out
             dur = item.get("duration") or 0
@@ -1235,6 +1241,21 @@ class Engine:
             nxt = self._item(self._next_id())
             out.update(next=(nxt or {}).get("name", ""), id=item.get("id"), clip=item.get("type") == "clip",
                        next_type=(nxt or {}).get("type"), next_atem=(nxt or {}).get("atem_input") or 0)
+            if item.get("type") == "clip" and left is not None:
+                # until Playout goes live: the clips after this one, up to the next live card (or the end of the
+                # playlist, when it then goes to the live feed)
+                t, ok = left, True
+                for it in self.playlist[idx + 1:]:
+                    if it.get("type") == "live":
+                        break
+                    if not it.get("duration"):
+                        ok = False
+                        break
+                    t += it["duration"]
+                else:
+                    ok = ok and not self.loop and self.idle == "live"
+                if ok:
+                    out["to_live"] = t
             if self.is_commercial(item) and left is not None:
                 first = idx
                 while first > 0 and self.is_commercial(self.playlist[first - 1]):
