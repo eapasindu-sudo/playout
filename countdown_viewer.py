@@ -94,6 +94,7 @@ class Viewer:
         self.pick = ttk.Combobox(bar, state="readonly", width=48)
         self.pick.pack(side="left", pady=6)
         self.pick.bind("<<ComboboxSelected>>", lambda e: self.use(self.pick.get()))
+        tk.Button(bar, text="Refresh", command=self.refresh).pack(side="left", padx=(8, 0))
         tk.Button(bar, text="Full screen (F11)", command=self.toggle).pack(side="left", padx=8)
         self.status = tk.Label(bar, text="", bg="#15171a", fg="#8a8f98")
         self.status.pack(side="left", padx=8)
@@ -118,6 +119,18 @@ class Viewer:
             self.inp.set_source(name)
             self.conf["source"] = name
             save_conf(self.conf)
+
+    def refresh(self):
+        """Look for the NDI sources again and connect to the picked one again."""
+        try:
+            self.finder.close()
+        except Exception:
+            pass
+        self.finder = SourceFinder()
+        self.inp.finder = self.finder
+        self.inp.set_source(self.source)
+        self._names, self._names_t = [], 0.0
+        self.status.config(text="looking for sources...")
 
     def toggle(self, on=None):
         self.full = (not self.full) if on is None else on
@@ -207,6 +220,30 @@ class Viewer:
         self.root.destroy()
 
 
+def allow_firewall():
+    """Windows Firewall: let this exe receive NDI on every network (private and public), asked once (UAC)."""
+    if sys.platform != "win32" or not getattr(sys, "frozen", False):
+        return
+    conf = load_conf()
+    exe = sys.executable
+    if conf.get("firewall") == exe:
+        return
+    import subprocess
+    try:
+        out = subprocess.run(["netsh", "advfirewall", "firewall", "show", "rule", "name=Endora Countdown Viewer"],
+                             capture_output=True, text=True, creationflags=0x08000000).stdout
+    except Exception:
+        out = ""
+    if exe.lower() not in out.lower():
+        import ctypes
+        args = (f'advfirewall firewall add rule name="Endora Countdown Viewer" dir=in action=allow '
+                f'program="{exe}" enable=yes profile=any')
+        if ctypes.windll.shell32.ShellExecuteW(None, "runas", "netsh", args, None, 0) <= 32:
+            return                            # said no: Windows asks itself when the first picture comes
+    conf["firewall"] = exe
+    save_conf(conf)
+
+
 def main():
     if "--selftest" in sys.argv:            # CI: the exe starts, the NDI library loads, it can look for sources
         f = SourceFinder()
@@ -214,6 +251,10 @@ def main():
         print("NDI sources:", f.names())
         f.close()
         return
+    try:
+        allow_firewall()
+    except Exception:
+        pass
     root = tk.Tk()
     try:
         here = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))

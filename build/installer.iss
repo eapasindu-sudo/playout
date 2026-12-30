@@ -67,9 +67,9 @@ Name: "{commonstartup}\Endora Playout"; Filename: "{app}\Playout.exe"; IconFilen
 [Run]
 ; let NDI and the remote control page through Windows Firewall without a prompt
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Playout"""; Flags: runhidden
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Playout"" dir=in action=allow program=""{app}\Playout.exe"" enable=yes"; Flags: runhidden
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Playout"" dir=in action=allow program=""{app}\Playout.exe"" enable=yes profile=any"; Flags: runhidden
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Playout Countdown Viewer"""; Flags: runhidden
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Playout Countdown Viewer"" dir=in action=allow program=""{app}\Countdown-Viewer.exe"" enable=yes"; Flags: runhidden
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Playout Countdown Viewer"" dir=in action=allow program=""{app}\Countdown-Viewer.exe"" enable=yes profile=any"; Flags: runhidden
 ; phones / tablets reach the ATEM switcher page (port 3000); Sony cameras answer the camera search
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Playout ATEM"""; Flags: runhidden
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Playout ATEM"" dir=in action=allow program=""{app}\atem\ATEM-Switcher.exe"" enable=yes profile=any"; Flags: runhidden

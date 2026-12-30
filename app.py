@@ -2120,7 +2120,7 @@ def start_backend():
     nd = store.data.get("ndi") or {}
     try:
         engine.set_ndi_outputs(nd.get("enabled", True), None, nd.get("clean", False), nd.get("preview", False),
-                              nd.get("led", False), nd.get("countdown", False))
+                              nd.get("led", False), nd.get("countdown", True))
     except Exception as e:
         engine.message = f"NDI output: {e}"
     for src, pair in (store.data.get("ndi_audio_pairs") or {}).items():
