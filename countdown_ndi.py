@@ -61,7 +61,9 @@ class CountdownPicture:
             out.append((f"AD BLOCK  -{mmss(block)}", col))
         if live is not None and c.get("category") != "LIVE":
             out.append((f"LIVE IN  {mmss(live)}", RED if live <= 5 else AMBER if live <= 15 else GREEN))
-        if c.get("next"):
+            if c.get("live_name"):
+                out.append(("NEXT LIVE  " + c["live_name"], DIM))
+        if c.get("next") and c.get("next") != c.get("live_name"):
             out.append(("NEXT  " + c["next"], DIM))
         if c.get("state") == "PAUSED":
             out.append(("PAUSED", AMBER))
