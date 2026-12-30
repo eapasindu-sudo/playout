@@ -33,9 +33,16 @@ jobs:
       - name: FriBiDi (Sinhala / Tamil text shaping in text CGs)
         shell: pwsh
         run: |
-          C:\msys64\usr\bin\pacman.exe -Sy --noconfirm --needed mingw-w64-x86_64-fribidi
+          # MSYS2's mingw64 repository no longer has fribidi (Dec 2026): take the ucrt64 build when it is missing
           New-Item -ItemType Directory -Force build\dlls | Out-Null
-          Copy-Item C:\msys64\mingw64\bin\libfribidi-0.dll build\dlls\
+          C:\msys64\usr\bin\pacman.exe -Sy --noconfirm --needed mingw-w64-x86_64-fribidi
+          if (Test-Path C:\msys64\mingw64\bin\libfribidi-0.dll) { Copy-Item C:\msys64\mingw64\bin\libfribidi-0.dll build\dlls\ }
+          else {
+            C:\msys64\usr\bin\pacman.exe -S --noconfirm --needed mingw-w64-ucrt-x86_64-fribidi
+            if ($LASTEXITCODE -ne 0) { throw "fribidi not found in MSYS2 (mingw64 or ucrt64)" }
+            Copy-Item C:\msys64\ucrt64\bin\libfribidi-0.dll build\dlls\
+          }
+          $global:LASTEXITCODE = 0
           $env:PATH = "$PWD\build\dlls;$env:PATH"
           python -c "from PIL import features; ok = features.check('raqm'); print('raqm', ok); assert ok"
       - name: Set version
