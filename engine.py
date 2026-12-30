@@ -1231,7 +1231,7 @@ class Engine:
             item = self.playlist[idx] if idx is not None else None
             out = {"state": self.state, "fps": fps, "name": "", "category": "", "remaining": None,
                    "block_remaining": None, "ad": 0, "ads": 0, "next": "", "id": None, "clip": False,
-                   "next_type": None, "next_atem": 0, "idle": self.idle, "to_live": None}
+                   "next_type": None, "next_atem": 0, "idle": self.idle, "to_live": None, "live_name": ""}
             if item is None:
                 return out
             dur = item.get("duration") or 0
@@ -1247,6 +1247,7 @@ class Engine:
                 t, ok = left, True
                 for it in self.playlist[idx + 1:]:
                     if it.get("type") == "live":
+                        out["live_name"] = it.get("name") or "LIVE"
                         break
                     if not it.get("duration"):
                         ok = False
