@@ -84,6 +84,8 @@ class Health:
         if not live_dests:
             add("Live stream", "ok", "Not streaming")
         else:
+            if st.get("auto_note"):
+                add("Stream quality", "warn", st["auto_note"])
             old = [x for x in self._dropped if x[0] >= time.time() - 30]
             new_drops = (old[-1][1] - old[0][1]) if len(old) > 1 else 0
             if new_drops > 25:

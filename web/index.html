@@ -673,6 +673,7 @@
     <span>Encoder</span><select id="ssE">
       <option value="auto">Auto: graphics card (GPU) if this PC has one</option><option value="libx264">CPU (x264)</option><option value="h264_nvenc">NVIDIA GPU (NVENC)</option>
       <option value="h264_qsv">Intel GPU (Quick Sync)</option><option value="h264_amf">AMD GPU (AMF)</option></select>
+    <span>Slow internet</span><label><input type="checkbox" id="ssAuto"> Lower the quality by itself when the internet cannot send this bitrate (one short restart, then no more drops)</label>
     <span></span><span class="hint">Facebook: 720p 3000-4000 kbps, 1080p 4500-6000 kbps. <span id="ssUsing"></span> Auto uses the graphics card to save CPU. Destinations that are live restart with the new settings (a few seconds).</span>
   </div>
   <div class="foot"><button class="blue" onclick="saveStreamSet()">Apply</button></div>
@@ -1586,7 +1587,9 @@ async function pickSource(name) { const r = await api('/api/live_source', {name}
 // streaming
 async function pollStream() {
   try { streamInfo = await api('/api/stream'); } catch (e) { return; }
-  $('stFmt').textContent = '- ' + streamInfo.format;
+  $('stFmt').textContent = '- ' + streamInfo.format + (streamInfo.auto_note ? ' (lowered: slow internet)' : '');
+  $('stFmt').title = streamInfo.auto_note || '';
+  $('stFmt').style.color = streamInfo.auto_note ? '#f59e0b' : '';
   $('dests').innerHTML = streamInfo.destinations.map(d => {
     const st = d.enabled ? d.status : (d.status === 'error' ? 'error' : 'off');
     const fb = fbCountdown(d);
@@ -2755,13 +2758,13 @@ async function toggleRec() {
 function openStreamSet() {
   const st = streamInfo?.settings || {};
   $('ssRes').value = st.resolution === '720p' ? '720p' : '1080p'; $('ssV').value = st.video_kbps || 4500;
-  $('ssA').value = String(st.audio_kbps || 128); $('ssE').value = st.encoder || 'auto'; $('ssUsing').textContent = st.active_encoder ? 'Encoding with: ' + st.active_encoder + '.' : '';
+  $('ssA').value = String(st.audio_kbps || 128); $('ssE').value = st.encoder || 'auto'; $('ssAuto').checked = st.auto_quality !== false; $('ssUsing').textContent = st.active_encoder ? 'Encoding with: ' + st.active_encoder + '.' : '';
   dStream.showModal();
 }
 async function saveStreamSet() {
   const live = streamInfo?.destinations.some(d => d.enabled);
   if (live && !await ask('Live destinations will restart with the new settings. Continue?')) return;
-  await api('/api/stream/settings', {resolution:$('ssRes').value, video_kbps:+$('ssV').value, audio_kbps:+$('ssA').value, encoder:$('ssE').value});
+  await api('/api/stream/settings', {resolution:$('ssRes').value, video_kbps:+$('ssV').value, audio_kbps:+$('ssA').value, encoder:$('ssE').value, auto_quality:$('ssAuto').checked});
   dStream.close(); pollStream();
 }
 

@@ -52,6 +52,11 @@ class _Fanout:
 
 
 BACKLOG_SECONDS = 30    # how far a destination may fall behind (connecting, a slow moment) before it reconnects
+STALL_SECONDS = 15      # FFmpeg took nothing for this long (a dead connection, a server that never answers): reconnect
+RETRY_SECONDS = 1       # pause before a dropped destination connects again
+LAG_SECONDS = 8         # this far behind while still sending: the internet is slower than the stream -> lower the bitrate
+MIN_VIDEO_KBPS = 500    # auto quality never goes below this
+SEND_BUFFER = 1 << 20   # bytes
 
 
 LAYOUTS = ("", "crop", "blur")      # 16:9 as is / 9:16 centre crop / 9:16 whole picture on a blurred background
@@ -92,6 +97,7 @@ class Destination:
         self.last_error = ""      # kept after a reconnect (self.error is cleared once live again)
         self.late = 0             # times this destination could not keep up and was restarted
         self.native_feed = False  # vertical picture made and encoded by the GPU engine: FFmpeg only sends it
+        self._last_ok = 0.0       # last time FFmpeg took a piece of the stream (see Streamer._fanout)
 
     def target(self):
         url = self.url.strip()
@@ -124,6 +130,9 @@ class Destination:
             cmd += ["-c:a", "copy"]
         else:
             cmd += ["-c", "copy"]
+        if self.target().startswith(("rtmp://", "rtmps://")):
+            # a 1 MB socket send buffer: the PC's own buffer is never what holds the upload back on a far server
+            cmd += ["-send_buffer_size", str(SEND_BUFFER)]
         return cmd + ["-bsf:a", "aac_adtstoasc", "-f", "flv", self.target()]
 
     def spawn(self):
@@ -131,7 +140,7 @@ class Destination:
         flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
         self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                                      stderr=subprocess.PIPE, creationflags=flags)
-        self.started = time.time()
+        self.started = self._last_ok = time.time()
         self.bytes = 0
         self._rate = []
         self.status = "connecting"
@@ -144,6 +153,8 @@ class Destination:
     def _read_errors(self, proc):
         for line in proc.stderr:
             text = line.decode("utf-8", "replace").strip()
+            if self.key.strip():
+                text = text.replace(self.key.strip(), "(key)")     # the stream key stays out of the log and the screen
             if text and not ("AVHWDeviceContext" in text or "Device creation failed" in text):   # GPU decode not there: fine
                 self.error = self.last_error = text[-300:]
                 logging.info("stream %s: %s", self.name, text[-300:])
@@ -169,7 +180,7 @@ class Destination:
             self.status = "reconnecting"
             self.error = "The connection could not keep up; reconnecting"
             self.reconnects += 1
-            self._restart_at = time.time() + 2
+            self._restart_at = time.time() + RETRY_SECONDS
 
     def _writer(self, proc, q):
         while True:
@@ -185,10 +196,10 @@ class Destination:
                     self.kill(wait=False)
                     self.status = "reconnecting"
                     self.reconnects += 1
-                    self._restart_at = time.time() + 5
+                    self._restart_at = time.time() + RETRY_SECONDS
                 return
             self.bytes += len(data)
-            now = time.time()
+            now = self._last_ok = time.time()
             if not self._rate or now - self._rate[-1][0] >= 1:
                 self._rate.append((now, self.bytes))
                 del self._rate[:-6]
@@ -213,14 +224,20 @@ class Destination:
             except Exception:
                 pass
         elif p:
-            try:
-                p.stdin.close()
-            except Exception:
-                pass
+            # closing stdin lets FFmpeg end the stream cleanly; in its own thread, since it waits for a write that a
+            # stalled FFmpeg never takes (the Stop button and the whole stream would hang on it)
+            threading.Thread(target=self._close_stdin, args=(p,), daemon=True).start()
             try:
                 p.wait(timeout=3)
             except Exception:
                 p.kill()
+
+    @staticmethod
+    def _close_stdin(p):
+        try:
+            p.stdin.close()
+        except Exception:
+            pass
 
     def now_kbps(self):
         """Bitrate going out over the last few seconds (0 when stalled)."""
@@ -266,6 +283,10 @@ class Streamer:
         self._native = False           # encoded by the GPU engine (gpuengine.py) straight from the mixed picture
         self._vfeeds = {}              # vertical destination slot -> its GPU encode (see _sync_vertical)
         self._vfail = {}
+        self.auto_quality = bool(s.get("auto_quality", True))   # lower the bitrate by itself when the internet is too slow
+        self.auto_from = None          # (resolution, kbps) the operator chose, while auto quality has lowered it
+        self.auto_note = ""
+        self._auto_next = 0.0          # no second lowering before this time
 
     # -- config ---------------------------------------------------------
     def load(self, saved):
@@ -372,11 +393,27 @@ class Streamer:
                         d._restart_at = now + 5
                         continue
                 if d.proc is not None and d.proc.poll() is not None:
-                    d.kill()
+                    d.kill(wait=False)
                     d.status = "reconnecting"
                     d.reconnects += 1
-                    d._restart_at = now + 5
+                    d._restart_at = now + RETRY_SECONDS
                     continue
+                if d.proc is not None and d._waiting > 0 and now - d._last_ok > STALL_SECONDS:
+                    # FFmpeg has taken nothing for a while: the connection is dead or the server never answered
+                    logging.info("stream %s: no data sent for %ds; reconnecting", d.name, STALL_SECONDS)
+                    d.kill(wait=False)
+                    d.status = "reconnecting"
+                    d.error = f"No answer from the server for {STALL_SECONDS} s; reconnecting"
+                    d.reconnects += 1
+                    d._restart_at = now + RETRY_SECONDS
+                    continue
+                if (self.auto_quality and d.status == "live" and now >= self._auto_next and now - d.started > 15
+                        and d._waiting * 8 > (self.video_kbps + self.audio_kbps) * 1000 * LAG_SECONDS):
+                    sent = d.now_kbps()
+                    if sent > 0:      # still sending, only slower than the stream: a smaller bitrate fits
+                        self._auto_next = now + 20
+                        threading.Thread(target=self._lower, args=(d.name, sent), daemon=True,
+                                         name="stream auto quality").start()
                 d.write(data)
 
     def _encode(self):
@@ -585,10 +622,35 @@ class Streamer:
         res = next((k for k, v in self.RESOLUTIONS.items() if v == (self.width, self.height)),
                    f"{self.width}x{self.height}")
         return {"resolution": res, "video_kbps": self.video_kbps, "audio_kbps": self.audio_kbps,
-                "encoder": self.encoder, "active_encoder": gpu.NAMES.get(gpu.resolve(self.encoder))}
+                "encoder": self.encoder, "active_encoder": gpu.NAMES.get(gpu.resolve(self.encoder)),
+                "auto_quality": self.auto_quality}
 
-    def apply_settings(self, resolution=None, video_kbps=None, audio_kbps=None, encoder=None):
-        """Change stream size / bitrate. Running destinations restart with the new settings."""
+    def _lower(self, name, sent_kbps):
+        """A destination falls behind: the internet sends less than the stream. Start the stream again at a bitrate
+        that fits (about 80% of what got through), instead of it dropping every minute. 720p below 2000 kbps."""
+        old, old_res = self.video_kbps, self.settings()["resolution"]
+        new = max(MIN_VIDEO_KBPS, min(int(sent_kbps * 0.8) - self.audio_kbps, int(old * 0.75))) // 100 * 100
+        if new >= old:
+            return                     # already as low as it goes: it reconnects as before
+        res = "720p" if self.height > 720 and new < 2000 else None
+        if self.auto_from is None:
+            self.auto_from = (old_res, old)
+        now_res = res or old_res
+        self.auto_note = (f"Internet too slow for {old_res} {old} kbps (only {sent_kbps} kbps got through): "
+                          f"lowered to {now_res} {new} kbps by itself")
+        logging.info("stream %s: %s", name, self.auto_note)
+        self.apply_settings(res, new, lowering=True)
+        self._auto_next = time.time() + 20
+
+    def apply_settings(self, resolution=None, video_kbps=None, audio_kbps=None, encoder=None, auto_quality=None,
+                       lowering=False):
+        """Change stream size / bitrate. Running destinations restart with the new settings.
+        lowering=True: auto quality doing it (see _lower); otherwise it is the operator's own choice."""
+        if not lowering:               # auto quality starts again from the operator's choice
+            self.auto_from = None
+            self.auto_note = ""
+        if auto_quality is not None:
+            self.auto_quality = bool(auto_quality)
         if resolution in self.RESOLUTIONS:
             self.width, self.height = self.RESOLUTIONS[resolution]
         if video_kbps:
@@ -610,5 +672,5 @@ class Streamer:
         return {"encoding": self._encoding, "dropped": self.dropped,
                 "active_encoder": gpu.NAMES.get(self.active_encoder, self.active_encoder) if self._encoding else None,
                 "format": f"{self.height}p {self.video_kbps} kbps",
-                "settings": self.settings(),
+                "settings": self.settings(), "auto_note": self.auto_note,
                 "destinations": [d.info() for d in self.dests]}

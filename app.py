@@ -1614,7 +1614,7 @@ def stream_info():
 def stream_settings():
     body = request.get_json(silent=True) or {}
     result = streamer.apply_settings(body.get("resolution"), body.get("video_kbps"),
-                                     body.get("audio_kbps"), body.get("encoder"))
+                                     body.get("audio_kbps"), body.get("encoder"), body.get("auto_quality"))
     store.set(stream_settings=result)
     return jsonify(streamer.info())
 
@@ -2135,7 +2135,7 @@ def start_backend():
     saved = store.data.get("stream_settings") or {}
     if saved:
         streamer.apply_settings(saved.get("resolution"), saved.get("video_kbps"),
-                                saved.get("audio_kbps"), saved.get("encoder"))
+                                saved.get("audio_kbps"), saved.get("encoder"), saved.get("auto_quality"))
     engine.streamer = streamer
     cgm.set_manual(store.data.get("manual_cgs", []))
     cgm.on_change = lambda items: store.set(manual_cgs=items)
