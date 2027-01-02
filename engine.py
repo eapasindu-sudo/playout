@@ -301,6 +301,18 @@ class Engine:
             names = self.finder.names()
         except Exception:
             return
+        # the Clean / Preview / LED / Countdown outputs: started again when missing on two checks in a row
+        miss = getattr(self, "_extra_missing", {})
+        for kind, ex in list(self.extra.items()):
+            if any(n.endswith(f"({ex.name})") for n in names) or (ex.out.connections() or 0) > 0:
+                miss[kind] = 0
+                continue
+            miss[kind] = miss.get(kind, 0) + 1
+            if miss[kind] >= 2:
+                miss[kind] = 0
+                logging.warning("NDI output %s is not on the network list: starting it again", ex.name)
+                threading.Thread(target=ex.reopen, daemon=True, name="ndi reopen").start()
+        self._extra_missing = miss
         suffix = f"({self.output_name})"
         if any(n.endswith(suffix) for n in names):
             self._ndi_missing = 0
@@ -310,7 +322,7 @@ class Engine:
             return
         self._ndi_missing = 0
         self._ndi_restarts = getattr(self, "_ndi_restarts", 0) + 1
-        if self._ndi_restarts > 3:                 # it did not help: leave it (and the log) alone
+        if self._ndi_restarts > 3 and self._ndi_restarts % 30:   # not helping: try again only every 30 minutes
             return
         logging.warning("NDI output %s is not on the network list (seen: %s): starting it again",
                         self.output_name, ", ".join(names) or "none")

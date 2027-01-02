@@ -126,6 +126,24 @@ class ExtraOutput:
         return {"name": self.name, "connections": self.out.connections(), "error": self.error,
                 "fourcc": "UYVY" if self.out.uyvy else "BGRA"}
 
+    def reopen(self):
+        """Start this NDI sender again under the same name (it was missing from the network list). The old
+        sender is closed first: two senders of one name at once make the new one fail."""
+        old = self.out
+        uyvy = old.uyvy
+        try:
+            old.close()
+        except Exception:
+            pass
+        time.sleep(0.2)
+        for attempt in range(3):
+            try:
+                self.out = self._new(uyvy)
+                return
+            except Exception as e:
+                self.error = str(e)
+                time.sleep(0.6)
+
     def close(self):
         self._running = False
         self._thread.join(timeout=2)
