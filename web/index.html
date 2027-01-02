@@ -1529,7 +1529,7 @@ async function loadSources() {
   $('srcSel').innerHTML = '<option value="">(none)</option>' + list.map(n => `<option ${n === S.live_source ? 'selected' : ''}>${esc(n)}</option>`).join('');
 }
 async function openSrc() { await loadSources(); dSrc.showModal(); }
-async function setSource() { await api('/api/live_source', {name:$('srcSel').value}); dSrc.close(); poll(); }
+async function setSource() { const r = await api('/api/live_source', {name:$('srcSel').value}); if (r && r.error) return say(r.error); dSrc.close(); poll(); }
 
 async function fillUsbList() {
   await refreshDevices(true);
@@ -1581,7 +1581,7 @@ async function refreshDevices(rescan) {
   fillSources();
 }
 async function refreshSources() { try { sourceList = await api('/api/sources'); } catch (e) {} fillSources(); }
-async function pickSource(name) { await api('/api/live_source', {name}); await poll(); fillSources(); }
+async function pickSource(name) { const r = await api('/api/live_source', {name}); if (r && r.error) say(r.error); await poll(); fillSources(); }
 
 // streaming
 async function pollStream() {
@@ -2698,7 +2698,7 @@ async function ndiLoad(fill) {
 const ndiOut = () => api('/api/ndi/output', {enabled:$('noOn').checked, name:$('noName').value.trim(), clean:$('noClean').checked, preview:$('noPrev').checked, led:$('noLed').checked, countdown:$('noCd').checked}).then(r => { if (r.error) say(r.error); ndiLoad(true); });
 const ndiKey = b => api('/api/ndi/key', b).then(() => ndiLoad(false));
 const ndiPair = (source, pair) => api('/api/ndi/audio', {source, pair:+pair}).then(() => ndiLoad(false));
-const ndiMain = name => api('/api/live_source', {name}).then(() => { poll(); setTimeout(() => ndiLoad(false), 500); });
+const ndiMain = name => api('/api/live_source', {name}).then(r => { if (r && r.error) say(r.error); poll(); setTimeout(() => ndiLoad(false), 500); });
 
 // Facebook ends a live video after 8 hours: count down and warn 30, 10 and 5 minutes before
 const FB_LIMIT = 8 * 3600;
