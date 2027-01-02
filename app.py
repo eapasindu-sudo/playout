@@ -1172,6 +1172,11 @@ def master_audio():
 @app.post("/api/live_source")
 def live_source():
     name = (request.get_json(silent=True) or {}).get("name", "")
+    own = f"({engine.output_name}"
+    if name and own in name and socket.gethostname().upper() in name.upper():
+        # Playout's own output (program / Clean / Countdown...) as its own live feed: a loop, never wanted
+        return jsonify(ok=False, error=f"{name} is Playout's own NDI output. Pick the vMix / camera source as the "
+                                       "main input."), 400
     store.set(live_source=name)
     engine.set_live_source(name)
     return jsonify(ok=True)
