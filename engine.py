@@ -256,6 +256,7 @@ class Engine:
             renamed = name != self.output_name
             self.output_name = name
             want = (self.output is not None) if enabled is None else bool(enabled)
+            self._ndi_want = want
             old = []
             if self.output is not None and (renamed or not want):
                 old.append(self.output)
@@ -285,6 +286,14 @@ class Engine:
         cannot find it) while nothing is watching it, start it again under the same name; the LED / Clean outputs
         that are listed show the network itself works."""
         out = self.output
+        if out is None and getattr(self, "_ndi_want", False):
+            # the program output should be on but is not (it failed to start): start it now
+            try:
+                self._swap_output()
+                logging.warning("NDI output %s was off: started it again", self.output_name)
+            except Exception as e:
+                logging.warning("NDI output %s: %s", self.output_name, e)
+            return
         if out is None or (out.connections() or 0) > 0:
             self._ndi_missing = 0
             return
@@ -305,17 +314,38 @@ class Engine:
             return
         logging.warning("NDI output %s is not on the network list (seen: %s): starting it again",
                         self.output_name, ", ".join(names) or "none")
-        with self._lock:
-            old, self.output = self.output, None
-            try:
-                self.output = self._new_output()
-            except Exception as e:
-                logging.warning("NDI output %s: %s", self.output_name, e)
-        if old is not None:
-            threading.Timer(0.5, old.close).start()
+        try:
+            self._swap_output()
+        except Exception as e:
+            logging.warning("NDI output %s: %s", self.output_name, e)
 
     def _new_output(self):
-        return NDIOutput(self.output_name, self.width, self.height, self.fps, paced=True, uyvy=self._out_uyvy)
+        # an NDI sender of the same name that is still closing makes the new one fail: try again a moment later
+        for attempt in range(3):
+            try:
+                return NDIOutput(self.output_name, self.width, self.height, self.fps, paced=True, uyvy=self._out_uyvy)
+            except Exception:
+                if attempt == 2:
+                    raise
+                time.sleep(0.6)
+
+    def _swap_output(self):
+        """Start the program NDI output again under the same name: the old sender is closed first (two senders
+        of one name at once make the new one fail, and the output stayed off)."""
+        with self._lock:
+            old, self.output = self.output, None
+        if old is not None:
+            time.sleep(0.1)                      # the output loop may be sending on it this very moment
+            try:
+                old.close()
+            except Exception:
+                pass
+        out = self._new_output()
+        with self._lock:
+            if self.output is None:
+                self.output = out
+                return
+        out.close()
 
     def _uyvy_missing(self):
         """The program output sends UYVY but the GPU engine has not made it for 30 s (not running): send BGRA
@@ -325,14 +355,10 @@ class Engine:
             return
         logging.warning("NDI output: no UYVY from the GPU engine, sending BGRA again")
         self._out_uyvy = False
-        with self._lock:
-            old, self.output = self.output, None
-            try:
-                self.output = self._new_output()
-            except Exception as e:
-                logging.warning("NDI output %s: %s", self.output_name, e)
-        if old is not None:
-            threading.Timer(0.5, old.close).start()
+        try:
+            self._swap_output()
+        except Exception as e:
+            logging.warning("NDI output %s: %s", self.output_name, e)
 
     def ndi_outputs(self):
         prog = None
